@@ -1,0 +1,10 @@
+# Local PostgreSQL for development and tests: docker compose up -d
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: netapec
+    ports: ["5432:5432"]
+    volumes:
+      - ./db/init-test.sql:/docker-entrypoint-initdb.d/init-test.sql:ro

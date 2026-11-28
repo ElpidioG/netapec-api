@@ -1,0 +1,271 @@
+openapi: 3.0.3
+info:
+  title: NetAPEC API · authentication and profiles
+  version: 0.1.0
+  description: >
+    First implemented slice of NetAPEC, the networking platform designed in the
+    UNAPEC Software Engineering thesis (2026). Covers the authentication and
+    profiles services. All errors use the shape { error: { code, message, details } }.
+servers:
+  - url: http://localhost:3000
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string, example: validation_error }
+            message: { type: string }
+            details: {}
+    Career:
+      type: object
+      nullable: true
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        faculty: { type: string }
+    PublicProfile:
+      type: object
+      properties:
+        id: { type: integer }
+        firstName: { type: string }
+        lastName: { type: string }
+        role: { type: string, enum: [Administrador, Estudiante, Egresado, Docente] }
+        career: { $ref: '#/components/schemas/Career' }
+        employmentStatus: { type: string, nullable: true }
+        email: { type: string }
+    PrivateProfile:
+      allOf:
+        - $ref: '#/components/schemas/PublicProfile'
+        - type: object
+          properties:
+            sex: { type: string, nullable: true }
+            birthDate: { type: string, format: date, nullable: true }
+            nationalId: { type: string, nullable: true }
+            studentId: { type: string, nullable: true }
+            phone: { type: string, nullable: true }
+            address: { type: string, nullable: true }
+            registeredAt: { type: string, format: date-time }
+            active: { type: boolean }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+paths:
+  /health:
+    get:
+      summary: Service and database health
+      responses:
+        '200': { description: OK }
+        '503': { description: Database unreachable }
+  /api/auth/activate:
+    post:
+      tags: [Auth]
+      summary: Choose a password with the one-time activation token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string }
+                password: { type: string, minLength: 10, maxLength: 72, description: At least one letter and one number }
+      responses:
+        '200': { description: Account activated }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in (RF-01) and receive a JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200':
+          description: Token issued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  tokenType: { type: string, example: Bearer }
+                  expiresIn: { type: string, example: 1h }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { description: Too many attempts }
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: The logged-in user
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PrivateProfile' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/admin/users:
+    post:
+      tags: [Admin]
+      summary: Enable an account with an institutional email (CUS-04)
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [firstName, lastName, email, role]
+              properties:
+                firstName: { type: string }
+                lastName: { type: string }
+                email: { type: string, example: a00111731@unapec.edu.do }
+                role: { type: string, enum: [Administrador, Estudiante, Egresado, Docente] }
+                careerId: { type: integer }
+                studentId: { type: string }
+      responses:
+        '201':
+          description: Account created; activation token returned once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/PrivateProfile' }
+                  activationToken: { type: string }
+                  expiresInHours: { type: integer }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Admin]
+      summary: List users (CUS-03)
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: query, name: role, schema: { type: string } }
+        - { in: query, name: active, schema: { type: string, enum: ['true', 'false'] } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 100 } }
+        - { in: query, name: offset, schema: { type: integer, default: 0 } }
+      responses:
+        '200': { description: OK }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/admin/users/{id}/role:
+    patch:
+      tags: [Admin]
+      summary: Change a user's role, e.g. student to alumnus (CUS-04 alternate flow)
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, enum: [Administrador, Estudiante, Egresado, Docente] }
+      responses:
+        '200': { description: Updated }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/users/{id}/activation:
+    post:
+      tags: [Admin]
+      summary: Issue a new activation token
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: New token }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/profiles/me:
+    get:
+      tags: [Profiles]
+      summary: My full profile
+      security: [{ bearer: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PrivateProfile' }
+    patch:
+      tags: [Profiles]
+      summary: Update my profile (RF-03)
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sex: { type: string, nullable: true }
+                birthDate: { type: string, format: date, nullable: true }
+                nationalId: { type: string, nullable: true }
+                studentId: { type: string, nullable: true }
+                phone: { type: string, nullable: true }
+                address: { type: string, nullable: true }
+                employmentStatus: { type: string, nullable: true }
+                careerId: { type: integer, nullable: true }
+      responses:
+        '200': { description: Updated profile }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/profiles:
+    get:
+      tags: [Profiles]
+      summary: Search members (RF-06)
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: query, name: q, schema: { type: string }, description: Part of a name }
+        - { in: query, name: role, schema: { type: string, enum: [Estudiante, Egresado, Docente] } }
+        - { in: query, name: careerId, schema: { type: integer } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 50 } }
+        - { in: query, name: offset, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: Public profiles only
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/PublicProfile' }
+  /api/profiles/{id}:
+    get:
+      tags: [Profiles]
+      summary: A member's profile (public fields unless it is you or you are an admin)
+      security: [{ bearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/careers:
+    get:
+      tags: [Careers]
+      summary: Careers and faculties
+      responses:
+        '200': { description: OK }
