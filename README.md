@@ -65,7 +65,7 @@ docker compose up -d            # PostgreSQL 16 with netapec and netapec_test da
 cp .env.example .env            # then set JWT_SECRET
 npm install
 npm run migrate                 # create tables and roles
-ADMIN_EMAIL=admin@unapec.edu.do ADMIN_PASSWORD='ChangeMe12345' npm run seed
+ADMIN_EMAIL=admin@unapec.edu.do ADMIN_PASSWORD='choose-a-strong-password' npm run seed
 npm run dev                     # http://localhost:3000/docs
 ```
 
